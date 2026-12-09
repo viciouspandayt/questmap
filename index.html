@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QuestMap</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="QuestMap">
+<meta name="theme-color" content="#0a0a14">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=EB+Garamond:wght@500;700&family=Orbitron:wght@600;800&family=Share+Tech+Mono&family=Pirata+One&family=IM+Fell+English&family=Press+Start+2P&family=VT323&family=Special+Elite&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" crossorigin="anonymous">
+<style>
+/* VOICE: a car navigator that dresses up as the world you pick.
+   IDEA: each theme is a map from that world: parchment, neon grid, sea chart, 8-bit, wasteland terminal.
+   PICTURE: the live map fills the screen; one turn banner on top, one bar at the bottom.
+   COLOUR and TYPE: set per theme from JS (--panel, --ink, --accent, --head, --body).
+   LAYOUT: portrait, big glanceable targets, safe-area padding for the dash mount. */
+:root{--panel:#eadbb6;--ink:#2e1f10;--accent:#8e1c1c;--on:#f5ead0;--line:#6e4325;--glow:none;--head:'Cinzel',serif;--body:'EB Garamond',Georgia,serif;--hs:1}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#111}
+body{font:17px/1.35 var(--body);color:var(--ink)}
+#map{position:fixed;inset:0}
+.ui{position:fixed;left:0;right:0;padding:0 12px;pointer-events:none;z-index:5}
+.top{top:calc(env(safe-area-inset-top) + 10px)}
+.bottom{bottom:calc(env(safe-area-inset-bottom) + 10px)}
+.card{pointer-events:auto;background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.35),var(--glow);padding:14px 16px}
+.hidden{display:none!important}
+h1,h2,.big{font-family:var(--head);margin:0;line-height:1.1}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{font-family:var(--head);font-size:calc(16px*var(--hs));min-height:50px;border-radius:12px;padding:0 18px;flex:1}
+.btn.go{background:var(--accent);color:var(--on)}
+.btn.ghost{border:2px solid var(--line)}
+.icon{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;pointer-events:auto;background:var(--panel);border:2px solid var(--line);color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.3),var(--glow)}
+.icon svg{width:24px;height:24px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<style>
+.search{display:flex;gap:10px;align-items:center;padding:6px 8px 6px 14px}
+.search input{flex:1;font:inherit;font-size:17px;color:var(--ink);background:none;border:0;outline:0;height:46px}
+.search input::placeholder{color:var(--ink);opacity:.55}
+#results{margin-top:8px;padding:4px 0;max-height:46vh;overflow:auto}
+#results button{display:block;width:100%;text-align:left;padding:10px 16px;border-bottom:1px solid color-mix(in srgb,var(--line) 35%,transparent)}
+#results button:last-child{border-bottom:0}
+#results small{display:block;opacity:.65;font-size:14px}
+.banner{display:flex;gap:14px;align-items:center}
+.banner svg{width:52px;height:52px;flex:none;color:var(--accent)}
+#bDist{font-size:calc(30px*var(--hs))}
+#bText{font-size:19px;margin-top:4px}
+.msg{margin-top:8px;font-size:15px;display:flex;gap:10px;align-items:center}
+</style>
+<div class="ui top">
+  <div id="searchCard" class="card search">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" style="color:var(--accent)"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+    <input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Where to?" aria-label="Search for an address or place">
+    <button id="themeBtn" class="icon" aria-label="Themes and narrator" style="box-shadow:none;width:44px;height:44px">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.9.7-1.6 1.6-1.6h1.9A4.7 4.7 0 0 0 21 11c0-4.4-4-8-9-8Zm-5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm4 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></svg>
+    </button>
+  </div>
+  <div id="results" class="card hidden"></div>
+  <div id="banner" class="card banner hidden">
+    <svg id="bIcon" viewBox="0 0 48 48"></svg>
+    <div><div id="bDist" class="big"></div><div id="bText"></div></div>
+  </div>
+  <div id="msg" class="card msg hidden"></div>
+</div>
+
+<style>
+.row{display:flex;gap:10px;align-items:center}
+.stats{display:flex;gap:22px;margin:10px 0 14px}
+.stats b{display:block;font-family:var(--head);font-size:calc(19px*var(--hs))}
+.stats span{font-size:13px;opacity:.65}
+#pName{font-size:calc(21px*var(--hs))}
+.fab{display:flex;justify-content:flex-end;gap:10px;margin-bottom:10px}
+#nEta{font-size:calc(24px*var(--hs))}
+#nSub{font-size:14px;opacity:.75;margin-top:2px}
+.sheet h2{font-size:calc(20px*var(--hs));margin-bottom:10px}
+.themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.themes button{border:2px solid var(--line);border-radius:12px;padding:10px;text-align:left;min-height:64px}
+.themes button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.themes small{display:block;font-size:13px;opacity:.8}
+.toggle{display:flex;justify-content:space-between;align-items:center;margin-top:12px;min-height:44px}
+.toggle input{width:26px;height:26px;accent-color:var(--accent)}
+</style>
+<div class="ui bottom">
+  <div class="fab"><button id="recenter" class="icon hidden" aria-label="Recenter"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7Z"/></svg></button></div>
+  <div id="preview" class="card hidden">
+    <h2 id="pName"></h2>
+    <div class="stats"><div><b id="pTime"></b><span>drive</span></div><div><b id="pDist"></b><span>distance</span></div><div><b id="pEta"></b><span>arrive</span></div></div>
+    <div class="row"><button id="cancel" class="btn ghost">Cancel</button><button id="start" class="btn go">Start</button></div>
+  </div>
+  <div id="navbar" class="card row hidden">
+    <div style="flex:1"><div id="nEta" class="big"></div><div id="nSub"></div></div>
+    <button id="mute" class="icon" aria-label="Voice on or off" style="box-shadow:none"></button>
+    <button id="navTheme" class="icon" aria-label="Themes" style="box-shadow:none"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7" cy="12" r="2"/><circle cx="12" cy="7" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="12" cy="17" r="2"/></svg></button>
+    <button id="end" class="btn go" style="flex:none">End</button>
+  </div>
+  <div id="arrived" class="card hidden" style="text-align:center">
+    <h2 id="aTitle" style="font-size:calc(24px*var(--hs));margin:4px 0 14px"></h2>
+    <div class="row"><button id="done" class="btn go">Done</button></div>
+  </div>
+  <div id="sheet" class="card sheet hidden">
+    <h2>Map style and narrator</h2>
+    <div id="themeList" class="themes"></div>
+    <label class="toggle"><span>Spoken directions</span><input id="voiceOn" type="checkbox" checked></label>
+    <div class="row" style="margin-top:10px"><button id="hear" class="btn ghost">Hear narrator</button><button id="closeSheet" class="btn go">Close</button></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+<script>
+function qmFatal(text){
+  const m=document.getElementById('msg'); if(!m) return;
+  m.textContent=text; m.classList.remove('hidden');
+}
+window.addEventListener('error',e=>{
+  const where = e.filename ? ' ('+e.filename.split('/').pop()+':'+e.lineno+')' : '';
+  qmFatal('QuestMap hit an error: '+(e.message||'unknown')+where+'. Reload the page; if it keeps happening, send Claude this message.');
+});
+window.addEventListener('unhandledrejection',e=>console.warn('QuestMap:',e.reason));
+</script>
+<script>
+{
+if(!window.maplibregl){qmFatal('The map library didn\u2019t load. Check your internet connection and reload.');throw new Error('maplibre missing')}
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
+const PHOTON = 'https://photon.komoot.io/api/';
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+
+// ---------- Themes ----------
+// Lines: {d}=distance, {I}=instruction, {i}=instruction lowercased first letter.
+const THEMES = [
+ {id:'nordic',name:'Nordic fantasy',tag:'Parchment and ink',
+  map:{land:'#e6d5ae',landuse:'#dcc9a0',green:'#b7b184',water:'#8fa8a2',building:'#cdb98e',major:'#6e4325',minor:'#9c7550',casing:'#c9b286',rail:'#5a4632',boundary:'#7a5c3e',text:'#3a2816',waterText:'#2f4a46',halo:'#f0e4c4',route:'#8e1c1c',routeCasing:'#3a1208',glow:false},
+  ui:{panel:'#eadbb6',ink:'#2e1f10',accent:'#8e1c1c',on:'#f5ead0',line:'#6e4325',glow:'none',head:"'Cinzel',serif",body:"'EB Garamond',Georgia,serif",hs:1,bar:'#eadbb6'},
+  voice:{lang:'en-GB',prefer:['Daniel','Arthur','Oliver','Malcolm'],pitch:.8,rate:.9},
+  text:{search:'Where to, traveler?',start:'Begin journey',arrived:"Journey's end"},
+  lines:{start:['The road awaits, traveler. Let us ride.','Your journey begins. Follow the path.'],
+   cont:['Follow this road for {d}.','Hold to this path for {d}.'],
+   up:['Traveler, in {d}, {i}.','Mark the path. In {d}, {i}.','The road bends ahead. In {d}, {i}.'],
+   now:['{I}, traveler.','Now, {i}.'],
+   reroute:['You have strayed from the path. Charting a new course.'],
+   arrive:['You have reached your destination. Rest well, traveler.','Journey’s end. Well traveled.']}},
+ {id:'cyber',name:'Cyberpunk neon',tag:'Glowing night grid',
+  map:{land:'#0a0a14',landuse:'#0e0e1c',green:'#0b1a16',water:'#0b1633',building:'#16162c',major:'#ff2bd6',minor:'#00bfd8',casing:'#1a0f2e',rail:'#6b4bff',boundary:'#6b4bff',text:'#9af7ff',waterText:'#5c8dff',halo:'#0a0a14',route:'#f5ff3b',routeCasing:'#f5ff3b',glow:true},
+  ui:{panel:'#0f0f1e',ink:'#e6fbff',accent:'#ff2bd6',on:'#0a0a14',line:'#00e5ff',glow:'0 0 14px rgba(0,229,255,.55)',head:"'Orbitron',sans-serif",body:"'Share Tech Mono',monospace",hs:.92,bar:'#0a0a14'},
+  voice:{lang:'en-US',prefer:['Samantha','Ava','Zoe','Evan'],pitch:1.15,rate:1.05},
+  text:{search:'Set destination_',start:'Engage',arrived:'Destination reached'},
+  lines:{start:['Route locked in. Let’s ride.','Nav online. Hitting the streets.'],
+   cont:['Hold this line for {d}.','Straight shot, {d}.'],
+   up:['Nav update. In {d}, {i}.','Heads up, {d} out, {i}.','Ping. In {d}, {i}.'],
+   now:['{I}. Now.','Execute. {I}.'],
+   reroute:['Off route. Recalculating the grid.'],
+   arrive:['Destination reached. Jacking out.','You made it. Nav offline.']}},
+ {id:'pirate',name:'Pirate chart',tag:'Old sea chart and ink',
+  map:{land:'#e9d9b0',landuse:'#e1cfa1',green:'#c7c08f',water:'#6f9fb0',building:'#d6c294',major:'#4a2f1c',minor:'#7c5a3a',casing:'#d2bd8d',rail:'#4a2f1c',boundary:'#9a3b2a',text:'#2b1b0e',waterText:'#163f4f',halo:'#f2e6c6',route:'#b3261e',routeCasing:'#2b1b0e',glow:false},
+  ui:{panel:'#efe0b8',ink:'#2b1b0e',accent:'#b3261e',on:'#fbf1d6',line:'#4a2f1c',glow:'none',head:"'Pirata One',serif",body:"'IM Fell English',Georgia,serif",hs:1.12,bar:'#efe0b8'},
+  voice:{lang:'en-GB',prefer:['Daniel','Arthur','Rishi'],pitch:.7,rate:.92},
+  text:{search:'Where be we sailing?',start:'Set sail',arrived:'Land ho!'},
+  lines:{start:['Hoist the sails! We’re underway.','Course plotted, captain. Away we go.'],
+   cont:['Steady as she goes for {d}.','Hold this heading for {d}.'],
+   up:['Arr, in {d}, {i}.','Land ahead. In {d}, {i}.'],
+   now:['{I}, matey!','Hard over! {I}.'],
+   reroute:['We’ve drifted off course. Plotting a new heading.'],
+   arrive:['Land ho! We’ve reached port.','X marks the spot. You’ve arrived.']}},
+ {id:'retro',name:'Retro 8-bit',tag:'Pixel game overworld',
+  map:{land:'#8fd16a',landuse:'#7cc15a',green:'#3f9b3a',water:'#3b6fe0',building:'#c9853f',major:'#f8d878',minor:'#f0e6c8',casing:'#2b2b2b',rail:'#2b2b2b',boundary:'#2b2b2b',text:'#101010',waterText:'#0a1a5a',halo:'#f8f8f8',route:'#e8331c',routeCasing:'#101010',glow:false},
+  ui:{panel:'#f8f8f8',ink:'#101010',accent:'#e8331c',on:'#f8f8f8',line:'#101010',glow:'none',head:"'Press Start 2P',monospace",body:"'VT323',monospace",hs:.62,bar:'#101010'},
+  voice:{lang:'en-US',prefer:['Fred','Junior','Ralph','Albert'],pitch:1.4,rate:1.1},
+  text:{search:'Enter destination',start:'Press start',arrived:'Stage clear!'},
+  lines:{start:['Player one, ready. Go!','New quest started!'],
+   cont:['Keep going for {d}.','Straight ahead, {d}.'],
+   up:['Next level: in {d}, {i}.','Power up! In {d}, {i}.'],
+   now:['{I}! Go go go!','{I}!'],
+   reroute:['Wrong warp! Loading a new route.'],
+   arrive:['Stage clear! You win!','Quest complete!']}},
+ {id:'waste',name:'Wasteland',tag:'Amber terminal, dust',
+  map:{land:'#1b1510',landuse:'#221a12',green:'#2a2414',water:'#1c2a2a',building:'#2c2218',major:'#ffb000',minor:'#a86f00',casing:'#120d08',rail:'#6b4a12',boundary:'#6b4a12',text:'#ffcc66',waterText:'#7fa39f',halo:'#120d08',route:'#ff5a1f',routeCasing:'#ff5a1f',glow:true},
+  ui:{panel:'#16110c',ink:'#ffcc66',accent:'#ffb000',on:'#16110c',line:'#ffb000',glow:'0 0 12px rgba(255,176,0,.4)',head:"'Special Elite',monospace",body:"'Courier Prime',monospace",hs:1,bar:'#16110c'},
+  voice:{lang:'en-US',prefer:['Alex','Tom','Aaron','Evan'],pitch:.75,rate:.95},
+  text:{search:'Destination coordinates',start:'Move out',arrived:'Safe zone reached'},
+  lines:{start:['Survivor, your route is set. Move out.','Supply run started. Stay sharp.'],
+   cont:['Stay on this road for {d}.','Clear road for {d}. Keep moving.'],
+   up:['Survivor, in {d}, {i}.','Scanner says: in {d}, {i}.'],
+   now:['{I}. Move.','{I}, survivor.'],
+   reroute:['You’re off the safe route. Recalculating.'],
+   arrive:['Safe zone reached. Rest up, survivor.','You made it through the wastes.']}}
+];
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+const store = {get(k,d){try{const v=localStorage.getItem('qm-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('qm-'+k,JSON.stringify(v))}catch(e){}}};
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const lowerFirst = s => s ? s[0].toLowerCase()+s.slice(1) : s;
+const fill = (tpl,d,i) => tpl.replace('{d}',d).replace('{I}',i).replace('{i}',lowerFirst(i));
+const R = 6371000, rad = x => x*Math.PI/180;
+function hav(a,b){const dLat=rad(b[1]-a[1]),dLon=rad(b[0]-a[0]);const h=Math.sin(dLat/2)**2+Math.cos(rad(a[1]))*Math.cos(rad(b[1]))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function feetRound(ft){return Math.max(50,Math.round(ft/50)*50)}
+function distShort(m){const ft=m*3.28084;if(ft<1000)return feetRound(ft)+' ft';const mi=m/1609.344;return (mi<10?mi.toFixed(1):Math.round(mi))+' mi'}
+function distSpoken(m){const ft=m*3.28084;if(ft<1000)return feetRound(ft)+' feet';const mi=m/1609.344;if(Math.abs(mi-.25)<.06)return 'a quarter mile';if(Math.abs(mi-.5)<.08)return 'half a mile';if(Math.abs(mi-1)<.08)return '1 mile';return mi.toFixed(1)+' miles'}
+function dur(s){const m=Math.max(1,Math.round(s/60));return m<60?m+' min':Math.floor(m/60)+' hr '+(m%60)+' min'}
+function clock(d){return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}
+
+// ---------- State ----------
+let theme = THEMES.find(t=>t.id===store.get('theme','nordic')) || THEMES[0];
+let voiceOn = store.get('voice', true);
+let pos = null, heading = null, speed = 0, accuracy = 999;
+let following = true, navigating = false;
+let route = null;      // {pts, cum, total, duration, steps:[{along,instr,type,mod}], dest}
+let dest = null;       // {name, lon, lat}
+let nextIdx = 1, saidFar = false, saidNear = false, offCount = 0, lastReroute = 0, lastSeg = 0, wakeLock = null;
+
+// ---------- Map ----------
+let map;
+try{map = new maplibregl.Map({container:'map',style:STYLE_URL,center:[-98.5,39.8],zoom:3.5,attributionControl:{compact:true},pitchWithRotate:true});}
+catch(e){qmFatal('This browser couldn\u2019t start the map (WebGL is off or blocked). Open QuestMap in Safari or Chrome directly, not inside another app\u2019s preview.');throw e}
+map.on('error',e=>console.warn('map:',e?.error?.message||e));
+const puckEl = document.createElement('div');
+puckEl.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="17" fill="var(--panel)" stroke="var(--line)" stroke-width="2.5"/><path d="M20 7 28 29 20 24 12 29Z" fill="var(--accent)"/></svg>';
+puckEl.style.filter = 'drop-shadow(0 2px 4px rgba(0,0,0,.45))';
+const puck = new maplibregl.Marker({element:puckEl,rotationAlignment:'map',pitchAlignment:'map'});
+let puckAdded = false;
+
+function themeMap(){
+  const m = theme.map, st = map.getStyle(); if(!st) return;
+  const set = (id,p,v)=>{try{map.setPaintProperty(id,p,v)}catch(e){}};
+  for(const l of st.layers){
+    const id = l.id.toLowerCase(); if(id.startsWith('qm-')) continue;
+    if(l.type==='background'){set(l.id,'background-pattern',undefined);set(l.id,'background-color',m.land)}
+    else if(l.type==='fill'){
+      const c = id.includes('water')?m.water:id.includes('building')?m.building:['park','wood','grass','forest','garden','landcover','wetland','pitch'].some(k=>id.includes(k))?m.green:m.landuse;
+      set(l.id,'fill-pattern',undefined);set(l.id,'fill-color',c);set(l.id,'fill-outline-color',c)}
+    else if(l.type==='fill-extrusion'){try{map.setLayoutProperty(l.id,'visibility','none')}catch(e){}}
+    else if(l.type==='line'){
+      const c = id.includes('water')?m.water:(id.includes('boundary')||id.includes('admin'))?m.boundary:(id.includes('rail')||id.includes('transit'))?m.rail:id.includes('casing')?m.casing:['motorway','trunk','primary'].some(k=>id.includes(k))?m.major:m.minor;
+      set(l.id,'line-pattern',undefined);set(l.id,'line-color',c)}
+    else if(l.type==='symbol'){set(l.id,'text-color',id.includes('water')?m.waterText:m.text);set(l.id,'text-halo-color',m.halo);set(l.id,'text-halo-width',1.5);set(l.id,'icon-opacity',0)}
+    else if(l.type==='hillshade'||l.type==='raster'){try{map.setLayoutProperty(l.id,'visibility','none')}catch(e){}}
+  }
+  if(map.getLayer('qm-casing')){
+    set('qm-casing','line-color',m.routeCasing);set('qm-casing','line-width',m.glow?16:11);set('qm-casing','line-blur',m.glow?8:0);set('qm-casing','line-opacity',m.glow?.7:1);
+    set('qm-route','line-color',m.route);
+  }
+}
+function addRouteLayers(){
+  if(map.getSource('qm')) return;
+  map.addSource('qm',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  const L = map.getStyle().layers; let last = -1; L.forEach((l,i)=>{if(['line','fill','fill-extrusion'].includes(l.type)) last=i});
+  const firstSym = L.slice(last+1).find(l=>l.type==='symbol')?.id;
+  map.addLayer({id:'qm-casing',type:'line',source:'qm',layout:{'line-cap':'round','line-join':'round'},paint:{'line-width':11,'line-color':'#000'}},firstSym);
+  map.addLayer({id:'qm-route',type:'line',source:'qm',layout:{'line-cap':'round','line-join':'round'},paint:{'line-width':6,'line-color':'#f00'}},firstSym);
+}
+function drawRoute(){
+  const src = map.getSource('qm'); if(!src) return;
+  src.setData(route?{type:'Feature',geometry:{type:'LineString',coordinates:route.pts}}:{type:'FeatureCollection',features:[]});
+}
+map.on('load',()=>{addRouteLayers();themeMap();drawRoute()});
+map.on('dragstart',()=>{following=false;$('recenter').classList.remove('hidden')});
+
+// ---------- Theme UI ----------
+function applyUI(){
+  const u = theme.ui, r = document.documentElement.style;
+  r.setProperty('--panel',u.panel);r.setProperty('--ink',u.ink);r.setProperty('--accent',u.accent);r.setProperty('--on',u.on);
+  r.setProperty('--line',u.line);r.setProperty('--glow',u.glow);r.setProperty('--head',u.head);r.setProperty('--body',u.body);r.setProperty('--hs',u.hs);
+  document.querySelector('meta[name=theme-color]').content = u.bar;
+  $('q').placeholder = theme.text.search;
+  $('start').textContent = theme.text.start;
+  $('aTitle').textContent = theme.text.arrived;
+  $('themeList').innerHTML = THEMES.map(t=>`<button data-id="${t.id}" aria-pressed="${t.id===theme.id}"><b style="font-family:${t.ui.head.replace(/"/g,"'")}">${esc(t.name)}</b><small>${esc(t.tag)}</small></button>`).join('');
+  renderMute();
+}
+function setTheme(id){theme = THEMES.find(t=>t.id===id)||theme;store.set('theme',theme.id);applyUI();try{themeMap()}catch(e){}}
+$('themeList').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)setTheme(b.dataset.id)});
+const openSheet = ()=>{$('sheet').classList.remove('hidden');$('results').classList.add('hidden')};
+$('themeBtn').onclick = openSheet; $('navTheme').onclick = openSheet;
+$('closeSheet').onclick = ()=>$('sheet').classList.add('hidden');
+$('voiceOn').checked = voiceOn;
+$('voiceOn').onchange = e=>{voiceOn=e.target.checked;store.set('voice',voiceOn);renderMute()};
+$('hear').onclick = ()=>say(fill(pick(theme.lines.up),'500 feet','Turn right onto Main Street'),true);
+function renderMute(){
+  $('mute').innerHTML = voiceOn
+   ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4Z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none"/></svg>'
+   : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4Z"/><path d="m16 9 6 6m0-6-6 6" stroke="currentColor" stroke-width="2"/></svg>';
+}
+$('mute').onclick = ()=>{voiceOn=!voiceOn;store.set('voice',voiceOn);$('voiceOn').checked=voiceOn;renderMute()};
+
+// ---------- Narrator ----------
+function voiceFor(){
+  const vs = speechSynthesis.getVoices(); const v = theme.voice;
+  return vs.find(x=>x.lang.replace('_','-').startsWith(v.lang) && v.prefer.some(p=>x.name.includes(p)))
+      || vs.find(x=>x.lang.replace('_','-').startsWith(v.lang)) || vs.find(x=>x.lang.startsWith('en')) || null;
+}
+function say(text,force){
+  if((!voiceOn && !force) || !('speechSynthesis' in window) || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = voiceFor(); if(v){u.voice=v;u.lang=v.lang} else u.lang=theme.voice.lang;
+  u.pitch = theme.voice.pitch; u.rate = theme.voice.rate;
+  speechSynthesis.speak(u);
+}
+if('speechSynthesis' in window) speechSynthesis.onvoiceschanged = ()=>{};
+
+// ---------- Messages ----------
+let msgKind = '';
+function showMsg(text,kind){msgKind = kind||'';$('msg').innerHTML='<span style="flex:1">'+esc(text)+'</span><button aria-label="Dismiss" style="font-size:22px;padding:4px 8px">×</button>';$('msg').classList.remove('hidden');$('msg').querySelector('button').onclick=()=>$('msg').classList.add('hidden')}
+
+// ---------- Location ----------
+let firstFix = true;
+function onPos(p){
+  if(msgKind==='loc'){$('msg').classList.add('hidden');msgKind=''}
+  const c = p.coords, prev = pos; pos = [c.longitude,c.latitude]; accuracy = c.accuracy; speed = Math.max(0,c.speed||0);
+  if(c.heading!=null && !isNaN(c.heading) && speed>1.5) heading = c.heading;
+  else if(prev && hav(prev,pos)>8){const y=Math.sin(rad(pos[0]-prev[0]))*Math.cos(rad(pos[1])),x=Math.cos(rad(prev[1]))*Math.sin(rad(pos[1]))-Math.sin(rad(prev[1]))*Math.cos(rad(pos[1]))*Math.cos(rad(pos[0]-prev[0]));heading=(Math.atan2(y,x)*180/Math.PI+360)%360}
+  puck.setLngLat(pos).setRotation(heading||0); if(!puckAdded){puck.addTo(map);puckAdded=true}
+  if(firstFix){firstFix=false;map.jumpTo({center:pos,zoom:14.5})}
+  if(navigating) step();
+  else if(following && !route) map.easeTo({center:pos,duration:600});
+}
+function onErr(e){
+  if(e.code===1) showMsg(location.protocol!=='https:' && location.hostname!=='localhost'
+    ? 'Location needs a secure (https) link. Open QuestMap from its https address.'
+    : 'Location is blocked. Go to Settings, Privacy and Security, Location Services, Safari Websites, then allow While Using, and reload.','loc');
+  else if(e.code===2) showMsg('Can’t get your location yet. Check that Location Services is on.','loc');
+}
+if('geolocation' in navigator) navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:1000});
+else showMsg('This browser has no location access.');
+$('recenter').onclick = ()=>{following=true;$('recenter').classList.add('hidden');if(pos){navigating?follow(true):map.easeTo({center:pos,zoom:Math.max(map.getZoom(),14.5),pitch:0,bearing:0})}};
+
+// ---------- Search ----------
+let qTimer = null, qSeq = 0, photonDown = false;
+$('q').addEventListener('input',()=>{
+  clearTimeout(qTimer); const q = $('q').value.trim();
+  if(q.length<3){$('results').classList.add('hidden');return}
+  if(!photonDown) qTimer = setTimeout(()=>search(q,false),350);
+});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(qTimer);const q=$('q').value.trim();if(q.length>=2)search(q,true)}});
+$('q').addEventListener('focus',()=>$('sheet').classList.add('hidden'));
+function showResults(items){
+  $('results').innerHTML = items.length ? items.map((it,i)=>`<button data-i="${i}">${esc(it.title)}<small>${esc(it.sub)}</small></button>`).join('') : '<div style="padding:12px 16px;opacity:.7">No places found. Try adding the city.</div>';
+  $('results').classList.remove('hidden'); $('results')._items = items;
+}
+async function getJSON(url,ms){
+  const ac = new AbortController(), t = setTimeout(()=>ac.abort(),ms);
+  try{const r = await fetch(url,{signal:ac.signal}); if(!r.ok) throw 0; return await r.json()} finally{clearTimeout(t)}
+}
+// Typing: Photon autocomplete. Enter / Search key: Nominatim (also the backup when Photon is down).
+async function search(q,full){
+  const seq = ++qSeq; let items = [];
+  if(!full && !photonDown){
+    let url = PHOTON+'?limit=7&q='+encodeURIComponent(q); if(pos) url += '&lat='+pos[1]+'&lon='+pos[0];
+    try{
+      const j = await getJSON(url,4000);
+      items = (j.features||[]).map(f=>{const p=f.properties||{};
+        const title = p.name || [p.housenumber,p.street].filter(Boolean).join(' ') || p.city || 'Place';
+        const sub = [p.name?[p.housenumber,p.street].filter(Boolean).join(' '):'',p.city||p.county,p.state].filter(Boolean).join(', ');
+        return {title,sub,lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]}});
+    }catch(e){photonDown = true; full = true}
+  }
+  if(full){
+    let url = NOMINATIM+'?format=jsonv2&addressdetails=1&limit=7&countrycodes=us&q='+encodeURIComponent(q);
+    if(pos) url += '&viewbox='+(pos[0]-.6)+','+(pos[1]+.6)+','+(pos[0]+.6)+','+(pos[1]-.6);
+    try{
+      const j = await getJSON(url,8000);
+      items = (j||[]).map(r=>{const a=r.address||{};
+        const street = [a.house_number,a.road].filter(Boolean).join(' ');
+        const title = r.name || street || (r.display_name||'').split(',')[0];
+        const sub = [r.name?street:'',a.city||a.town||a.village||a.county,a.state].filter(Boolean).join(', ');
+        return {title,sub,lon:+r.lon,lat:+r.lat}});
+    }catch(e){if(seq===qSeq) showMsg('Search isn\u2019t reachable right now. Check your connection.'); return}
+  }
+  if(seq!==qSeq) return;
+  showResults(items);
+  if(photonDown && !full) return;
+}
+$('results').addEventListener('click',e=>{
+  const b = e.target.closest('button[data-i]'); if(!b) return;
+  const it = $('results')._items[+b.dataset.i];
+  $('results').classList.add('hidden'); $('q').value=''; $('q').blur();
+  dest = {name:it.title,lon:it.lon,lat:it.lat}; getRoute(false);
+});
+
+// ---------- Routing ----------
+const ORD = ['','first','second','third','fourth','fifth','sixth','seventh','eighth'];
+function cardinal(b){return ['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round(((b%360)+360)%360/45)%8]}
+function instr(s){
+  const m = s.maneuver, t = m.type, mod = m.modifier||'straight', road = s.name || s.ref || '';
+  const onto = road ? ' onto '+road : '', on = road ? ' on '+road : '';
+  if(t==='depart') return 'Head '+cardinal(m.bearing_after||0)+on;
+  if(t==='arrive') return 'Arrive at '+(dest?.name||'your destination');
+  if(t==='roundabout'||t==='rotary') return 'At the roundabout, take the '+(ORD[m.exit]||'next')+' exit'+onto;
+  if(t==='exit roundabout'||t==='exit rotary') return 'Exit the roundabout'+onto;
+  if(t==='merge') return 'Merge'+(mod.includes('left')?' left':mod.includes('right')?' right':'')+onto;
+  if(t==='on ramp') return 'Take the ramp'+(mod.includes('left')?' on the left':mod.includes('right')?' on the right':'')+onto;
+  if(t==='off ramp') return 'Take the exit'+(mod.includes('left')?' on the left':' on the right')+(s.destinations?' toward '+s.destinations.split(',')[0]:onto);
+  if(t==='fork') return 'Keep '+(mod.includes('left')?'left':'right')+' at the fork'+onto;
+  if(mod==='uturn') return 'Make a U-turn'+(road?' on '+road:'');
+  if(mod==='straight') return 'Continue straight'+onto;
+  if(t==='continue') return 'Keep '+mod.replace('slight ','')+onto;
+  return 'Turn '+mod+onto;
+}
+async function getRoute(isReroute){
+  if(!dest) return;
+  if(!pos){showMsg('Waiting for your location…');return}
+  const url = OSRM+pos[0]+','+pos[1]+';'+dest.lon+','+dest.lat+'?overview=full&geometries=geojson&steps=true';
+  try{
+    const r = await fetch(url); const j = await r.json();
+    if(j.code!=='Ok'||!j.routes?.length) throw 0;
+    loadRoute(j.routes[0]);
+    if(isReroute) say(pick(theme.lines.reroute));
+    else showPreview();
+  }catch(e){showMsg('Couldn’t find a route there. Try another place.')}
+}
+function loadRoute(r){
+  const pts = r.geometry.coordinates, cum=[0];
+  for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
+  const total = cum[cum.length-1], steps=[]; let k=0;
+  for(const s of r.legs[0].steps){
+    const mt = s.maneuver.type, mm = s.maneuver.modifier||'straight';
+    if(mt==='notification' || (mt==='new name' && (mm==='straight'||mm.startsWith('slight'))) || (mt==='continue' && mm==='straight')) continue;
+    let best=1e12,bi=k;
+    for(let i=k;i<pts.length;i++){const d=hav(pts[i],s.maneuver.location);if(d<best){best=d;bi=i}if(d>best+500)break}
+    k=bi; steps.push({along:s.maneuver.type==='arrive'?total:cum[bi],instr:instr(s),type:s.maneuver.type,mod:s.maneuver.modifier||'straight'});
+  }
+  route = {pts,cum,total,duration:r.duration,steps};
+  nextIdx=1; saidFar=false; saidNear=false; offCount=0; lastSeg=0;
+  drawRoute();
+}
+function showPreview(){
+  $('pName').textContent = dest.name;
+  $('pTime').textContent = dur(route.duration);
+  $('pDist').textContent = distShort(route.total);
+  $('pEta').textContent = clock(new Date(Date.now()+route.duration*1000));
+  $('preview').classList.remove('hidden'); $('searchCard').classList.add('hidden');
+  following=false;
+  const b = new maplibregl.LngLatBounds(); route.pts.forEach(p=>b.extend(p));
+  map.fitBounds(b,{padding:{top:120,bottom:300,left:50,right:50},pitch:0,bearing:0,duration:900});
+}
+function clearRoute(){
+  route=null; dest=null; navigating=false; drawRoute(); releaseWake();
+  for(const id of ['preview','navbar','banner','arrived']) $(id).classList.add('hidden');
+  $('searchCard').classList.remove('hidden');
+  following=true; $('recenter').classList.add('hidden');
+  if(pos) map.easeTo({center:pos,zoom:15,pitch:0,bearing:0,duration:800});
+}
+$('cancel').onclick = clearRoute;
+$('end').onclick = ()=>{speechSynthesis?.cancel();clearRoute()};
+$('done').onclick = clearRoute;
+
+// ---------- Navigation ----------
+async function keepAwake(){try{wakeLock = await navigator.wakeLock?.request('screen')}catch(e){}}
+function releaseWake(){try{wakeLock?.release()}catch(e){} wakeLock=null}
+document.addEventListener('visibilitychange',()=>{if(navigating&&document.visibilityState==='visible')keepAwake()});
+
+$('start').onclick = ()=>{
+  if(!route) return;
+  navigating=true; following=true;
+  $('preview').classList.add('hidden'); $('navbar').classList.remove('hidden'); $('banner').classList.remove('hidden');
+  say(pick(theme.lines.start));   // first speech must come from a tap on iPhone
+  keepAwake(); step(true); follow(true);
+};
+function follow(force){
+  if(!pos||(!following&&!force)) return;
+  map.easeTo({center:pos,zoom:16.5,pitch:55,bearing:heading??map.getBearing(),duration:force?800:900,offset:[0,Math.round(innerHeight*.18)]});
+}
+function snap(p){
+  const pts=route.pts, lat0=rad(p[1]), kx=Math.cos(lat0)*111320, ky=110540;
+  const scan=(a,b)=>{let best={off:1e12,along:0,seg:a};
+    for(let i=a;i<b;i++){const A=pts[i],B=pts[i+1];
+      const ax=(A[0]-p[0])*kx, ay=(A[1]-p[1])*ky, bx=(B[0]-p[0])*kx, by=(B[1]-p[1])*ky, dx=bx-ax, dy=by-ay, L2=dx*dx+dy*dy;
+      let t=L2?-(ax*dx+ay*dy)/L2:0; t=Math.max(0,Math.min(1,t));
+      const d=Math.hypot(ax+t*dx,ay+t*dy);
+      if(d<best.off) best={off:d,seg:i,along:route.cum[i]+t*(route.cum[i+1]-route.cum[i])}}
+    return best};
+  let s = scan(Math.max(0,lastSeg-10),Math.min(pts.length-1,lastSeg+400));
+  if(s.off>80) s = scan(0,pts.length-1);
+  lastSeg = s.seg; return s;
+}
+function step(initial){
+  if(!route||!pos) return;
+  const s = snap(pos), remaining = Math.max(0,route.total-s.along);
+  // off route?
+  if(accuracy<40){offCount = s.off>60 ? offCount+1 : 0}
+  if(offCount>=3 && Date.now()-lastReroute>10000){offCount=0;lastReroute=Date.now();getRoute(true);return}
+  // arrived?
+  if(remaining<30 && s.off<50) return arrive();
+  // next maneuver
+  let n = route.steps.findIndex((st,i)=>i>0 && st.along>s.along+8); if(n<0) n=route.steps.length-1;
+  const st = route.steps[n], d = Math.max(0,st.along-s.along);
+  const nearAt = Math.max(100,speed*8), farAt = Math.max(800,speed*30);
+  if(n!==nextIdx){nextIdx=n;saidFar=false;saidNear=false; if(!initial && d>farAt+800) setTimeout(()=>say(fill(pick(theme.lines.cont),distSpoken(d),'')),2500)}
+  if(!saidNear && d<=nearAt){saidNear=saidFar=true;if(st.type!=='arrive')say(fill(pick(theme.lines.now),'',st.instr))}
+  else if(!saidFar && d<=farAt){saidFar=true;say(fill(pick(theme.lines.up),distSpoken(d),st.instr))}
+  else if(!saidFar && initial){setTimeout(()=>say(fill(pick(theme.lines.cont),distSpoken(d),'')),2600);saidFar=false}
+  // screen
+  $('bDist').textContent = distShort(d);
+  $('bText').textContent = st.instr;
+  $('bIcon').innerHTML = arrow(st.type,st.mod);
+  const left = route.duration*(remaining/route.total);
+  $('nEta').textContent = clock(new Date(Date.now()+left*1000));
+  $('nSub').textContent = dur(left)+' · '+distShort(remaining);
+  follow(false);
+}
+function arrive(){
+  navigating=false; releaseWake(); say(pick(theme.lines.arrive));
+  $('navbar').classList.add('hidden'); $('banner').classList.add('hidden'); $('arrived').classList.remove('hidden');
+}
+function arrow(type,mod){
+  if(type==='arrive') return '<path d="M14 6v38" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M16 7h22l-5 7 5 7H16Z" fill="currentColor"/>';
+  if(mod==='uturn') return '<path d="M30 42V18a9 9 0 0 0-18 0v6" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><path d="m4 22 8 10 8-10Z" fill="currentColor"/>';
+  if(type==='roundabout'||type==='rotary') return '<circle cx="24" cy="22" r="9" fill="none" stroke="currentColor" stroke-width="5"/><path d="M24 31v13" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><path d="m33 13 9-7-1 11Z" fill="currentColor"/>';
+  const ang = {'sharp left':-135,'left':-90,'slight left':-40,'straight':0,'slight right':40,'right':90,'sharp right':135}[mod] ?? 0;
+  return `<g transform="rotate(${ang} 24 24)"><path d="M24 44V10" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><path d="m13 16 11-12 11 12Z" fill="currentColor"/></g>`;
+}
+
+applyUI();
+}
+</script>
+</body>
+</html>
