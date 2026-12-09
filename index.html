@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#0a0a14">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=EB+Garamond:wght@500;700&family=Orbitron:wght@600;800&family=Share+Tech+Mono&family=Pirata+One&family=IM+Fell+English&family=Press+Start+2P&family=VT323&family=Special+Elite&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=EB+Garamond:wght@500;700&family=Orbitron:wght@600;800&family=Share+Tech+Mono&family=Pirata+One&family=IM+Fell+English&family=Press+Start+2P&family=VT323&family=Rye&family=Lora:wght@500;700&family=Special+Elite&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" crossorigin="anonymous">
 <style>
 /* VOICE: a car navigator that dresses up as the world you pick.
@@ -137,6 +137,17 @@ const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 // ---------- Themes ----------
 // Lines: {d}=distance, {I}=instruction, {i}=instruction lowercased first letter.
 const THEMES = [
+ {id:'outlaw',name:'Old West outlaw',tag:'Dusty frontier trail',
+  map:{land:'#e3c79a',landuse:'#d9b986',green:'#a9a06a',water:'#7f9a8f',building:'#c9a676',major:'#5b2d16',minor:'#8a5a35',casing:'#cfb184',rail:'#3d2a1c',boundary:'#7a4a2a',text:'#2b1a0e',waterText:'#2f4a44',halo:'#f0dfbd',route:'#a3281b',routeCasing:'#2b1a0e',glow:false},
+  ui:{panel:'#e8d3a8',ink:'#2b1a0e',accent:'#a3281b',on:'#f6ead0',line:'#5b2d16',glow:'none',head:"'Rye',serif",body:"'Lora',Georgia,serif",hs:.95,bar:'#e8d3a8'},
+  voice:{lang:'en-US',prefer:['Aaron','Evan','Nathan','Tom','Alex','Reed'],pitch:.6,rate:.82},
+  text:{search:'Where we ridin’, partner?',start:'Saddle up',arrived:'End of the trail'},
+  lines:{start:['Alright, partner. Let’s ride.','Trail’s set. Keep your eyes open out there.','Saddle up. We got some ground to cover.'],
+   cont:['Stay on this road a good while. {d} or so.','Keep ridin’ straight for {d}.'],
+   up:['In {d}, {i}. Don’t miss it.','Comin’ up in {d}, {i}.','Listen here. In {d}, {i}.'],
+   now:['{I}. Easy now.','Alright. {I}.','{I}, partner.'],
+   reroute:['Well, we took a wrong turn. Findin’ us another way.','Lost the trail. Hold on, partner.'],
+   arrive:['We made it, partner. End of the trail.','Here we are. Rest a spell.']}},
  {id:'nordic',name:'Nordic fantasy',tag:'Parchment and ink',
   map:{land:'#e6d5ae',landuse:'#dcc9a0',green:'#b7b184',water:'#8fa8a2',building:'#cdb98e',major:'#6e4325',minor:'#9c7550',casing:'#c9b286',rail:'#5a4632',boundary:'#7a5c3e',text:'#3a2816',waterText:'#2f4a46',halo:'#f0e4c4',route:'#8e1c1c',routeCasing:'#3a1208',glow:false},
   ui:{panel:'#eadbb6',ink:'#2e1f10',accent:'#8e1c1c',on:'#f5ead0',line:'#6e4325',glow:'none',head:"'Cinzel',serif",body:"'EB Garamond',Georgia,serif",hs:1,bar:'#eadbb6'},
@@ -210,7 +221,7 @@ function dur(s){const m=Math.max(1,Math.round(s/60));return m<60?m+' min':Math.f
 function clock(d){return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}
 
 // ---------- State ----------
-let theme = THEMES.find(t=>t.id===store.get('theme','nordic')) || THEMES[0];
+let theme = THEMES.find(t=>t.id===store.get('theme','outlaw')) || THEMES[0];
 let voiceOn = store.get('voice', true);
 let pos = null, heading = null, speed = 0, accuracy = 999;
 let following = true, navigating = false;
@@ -295,7 +306,11 @@ $('mute').onclick = ()=>{voiceOn=!voiceOn;store.set('voice',voiceOn);$('voiceOn'
 // ---------- Narrator ----------
 function voiceFor(){
   const vs = speechSynthesis.getVoices(); const v = theme.voice;
-  return vs.find(x=>x.lang.replace('_','-').startsWith(v.lang) && v.prefer.some(p=>x.name.includes(p)))
+  const good = x=>/enhanced|premium/i.test(x.name) ? 0 : 1;
+  const ranked = vs.filter(x=>x.lang.replace('_','-').startsWith(v.lang)).sort((a,b)=>{
+    const pa=v.prefer.findIndex(p=>a.name.includes(p)), pb=v.prefer.findIndex(p=>b.name.includes(p));
+    return ((pa<0?99:pa)-(pb<0?99:pb)) || (good(a)-good(b))});
+  return ranked.find(x=>v.prefer.some(p=>x.name.includes(p)))
       || vs.find(x=>x.lang.replace('_','-').startsWith(v.lang)) || vs.find(x=>x.lang.startsWith('en')) || null;
 }
 function say(text,force){
